@@ -3,6 +3,7 @@ import type { Made } from '../export/video';
 import { BACKGROUNDS, setPrefs, usePrefs, type Prefs } from '../store/prefs';
 import { buzz, currentCues, useApp } from './state';
 import { Btn, Choice, download, Progress, Sheet, Switch } from './bits';
+import { player } from './player';
 import { clock } from './Voice';
 
 type Step = { at: 'ask' } | { at: 'make'; done: number; left: number | null } | { at: 'done'; made: Made; url: string } | { at: 'fail'; why: string };
@@ -19,7 +20,7 @@ export function SaveVideo({ onClose }: { onClose: () => void }) {
     stop.current = new AbortController(); setStep({ at: 'make', done: 0, left: null }); const began = performance.now(); let told = 0;
     try {
       const { makeVideo } = await import('../export/video');
-      const made = await makeVideo(program!.timeline, currentCues(), { shape: v.shape, size: v.size, background: v.background, captions: v.captions, mirror: prefs.left, label: v.label ? 'AI 수어 초안' : null }, { signal: stop.current.signal, onProgress: (done) => { const now = performance.now(); if (now - told < 250 && done < 1) return; told = now; setStep({ at: 'make', done, left: done > 0.05 ? ((now - began) / 1000 / done) * (1 - done) : null }); } });
+      const made = await makeVideo(program!.timeline, currentCues(), { avatar: player.who, shape: v.shape, size: v.size, background: v.background, captions: v.captions, mirror: prefs.left, label: v.label ? 'AI 수어 초안' : null }, { signal: stop.current.signal, onProgress: (done) => { const now = performance.now(); if (now - told < 250 && done < 1) return; told = now; setStep({ at: 'make', done, left: done > 0.05 ? ((now - began) / 1000 / done) * (1 - done) : null }); } });
       url.current = URL.createObjectURL(made.blob); buzz(60, 60, 60); setStep({ at: 'done', made, url: url.current });
     } catch (e) { if ((e as Error).name !== 'AbortError') { console.error(e); setStep({ at: 'fail', why: /브라우저/.test((e as Error).message) ? (e as Error).message : '영상을 만들지 못했습니다. 화질을 낮추어 다시 해 주세요.' }); } }
   }

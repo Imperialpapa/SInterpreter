@@ -7,7 +7,8 @@ import { Btn, Choice, Sheet, Switch } from './bits';
 const SOURCES: readonly (readonly [what: string, from: string, terms: string, url: string])[] = [
   ['수어 낱말과 손 모양 설명', '국립국어원 한국수어사전 (공공데이터포털 15135637)', '이용허락범위 제한 없음', 'https://www.data.go.kr/data/15135637/fileData.do'],
   ['글꼴 온고딕', '한국장애인개발원 KoddiUD', '자유롭게 사용, 글꼴 파일을 고치거나 파는 것은 금지', 'https://www.koddi.or.kr/ud/sub1_2'],
-  ['아바타', 'MakeHuman MPFB, met4citizen TalkingHead', 'CC0', 'https://github.com/met4citizen/TalkingHead'],
+  ['사람 같은 아바타의 얼굴과 옷', 'Microsoft Rocketbox', 'MIT', 'https://github.com/microsoft/Microsoft-Rocketbox'],
+  ['아바타의 손과 뼈대, 그림 같은 아바타', 'MakeHuman MPFB, met4citizen TalkingHead', 'CC0', 'https://github.com/met4citizen/TalkingHead'],
   ['음성 인식', 'OpenAI Whisper base, Transformers.js, ONNX Runtime', 'MIT, Apache 2.0', 'https://github.com/openai/whisper'],
   ['손동작 인식', 'Google MediaPipe', 'Apache 2.0', 'https://github.com/google-ai-edge/mediapipe'],
   ['한국어 분석', 'garu-ko', 'Apache 2.0, 사전 자료 CC BY-SA 2.0 KR', 'https://www.npmjs.com/package/garu-ko'],
@@ -22,6 +23,7 @@ export function Settings() {
       <section className="group" aria-labelledby="see"><h2 id="see">보기 편하게</h2>
         <Choice title="글자 크기" options={[['보통', 1], ['크게', 1.2], ['아주 크게', 1.45]] as const} value={p.size} onChange={(size) => setPrefs({ size })} />
         <Choice title="화면 색" options={[['기기와 같게', 'auto'], ['밝게', 'light'], ['어둡게', 'dark']] as const} value={p.theme} onChange={(theme) => setPrefs({ theme })} />
+        <Choice title="아바타" options={[['사람 같은 여성', 'woman'], ['그림 같은 모습', 'simple']] as const} value={p.avatar} onChange={(avatar) => setPrefs({ avatar })} />
         <Choice title="아바타 뒤 배경색" options={BACKGROUNDS.map(([n, c]) => [n, c, c] as const)} value={p.background} onChange={(background) => setPrefs({ background })} />
         <Switch title="왼손으로 하는 모습" help="좌우를 바꾸어 보여 줍니다." value={p.left} onChange={(left) => setPrefs({ left })} />
         <Switch title="글 창 보이기" help="지금 보여 주는 문장을 작은 창에 띄웁니다." value={p.captions} onChange={(captions) => setPrefs({ captions })} />

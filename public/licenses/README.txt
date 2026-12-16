@@ -17,9 +17,16 @@
     KoddiUD 온고딕의 디자인 가치가 훼손되지 않는 범위 내에서 다양하게 사용해주시기 바랍니다."
 
 3. 아바타
-   MakeHuman MPFB로 만든 사람 모형, met4citizen/TalkingHead 저장소에서 받음 (CC0)
-   https://github.com/met4citizen/TalkingHead
-   바꾼 점: 수어가 잘 보이도록 옷을 무늬 없이 바꾸고 머리와 눈썹을 고쳤으며, 파일을 줄였습니다.
+   '사람 같은 여성'
+     얼굴, 머리, 옷: Microsoft Rocketbox (MIT, MIT.txt)
+       https://github.com/microsoft/Microsoft-Rocketbox
+       glTF로 바꾼 파일: rocketbox-threejs (MIT, MIT.txt)  https://github.com/ch-bas/rocketbox-threejs
+     뼈대, 팔, 손: MakeHuman MPFB로 만든 사람 모형, met4citizen/TalkingHead 저장소에서 받음 (CC0)
+       https://github.com/met4citizen/TalkingHead
+     바꾼 점: 두 모형을 하나로 합치고, 손이 또렷하게 보이도록 옷을 어두운 색으로 바꾸고 살색을 맞췄으며, 파일을 줄였습니다.
+   '그림 같은 모습'
+     위와 같은 MakeHuman MPFB 사람 모형 (CC0)
+     바꾼 점: 수어가 잘 보이도록 옷을 무늬 없이 바꾸고 머리와 눈썹을 고쳤으며, 파일을 줄였습니다.
 
 4. 음성 인식
    모델: OpenAI Whisper base (MIT, MIT.txt), ONNX 변환본 onnx-community/whisper-base

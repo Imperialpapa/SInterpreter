@@ -1,4 +1,4 @@
-import { Bone, Mesh, Object3D, Quaternion, Raycaster, SkinnedMesh, Vector3 } from 'three';
+import { Bone, BufferAttribute, BufferGeometry, Mesh, Object3D, Quaternion, Raycaster, SkinnedMesh, Vector3 } from 'three';
 import { clamp, DEG, frame, handQuat, lerp, twistAngle } from './math';
 import { fingerAxes, makeShape, SHAPES, type HandShape, type ShapeName, type ShapeSpec } from './handshape';
 
@@ -46,6 +46,10 @@ const BODY_POINTS = {
   chest: [0, 1.33], chestR: [0.085, 1.33], chestL: [-0.085, 1.33], chestUpR: [0.10, 1.40], chestUpL: [-0.10, 1.40],
   solar: [0, 1.215], belly: [0, 1.11], bellyR: [0.07, 1.11], bellyL: [-0.07, 1.11], shoulderR: [0.155, 1.43], shoulderL: [-0.155, 1.43],
 } as const;
+/** 몸과 머리의 껍질: 앞에서 본 깊이와 뒤에서 본 깊이를 4mm 간격으로 적어 둔 것 */
+interface Shell { bone: Bone; restInv: Quaternion; restPos: Vector3; /** 쉬는 자세에서 지금 자세까지 */ turn: Quaternion; back2rest: Quaternion; pos: Vector3; front: Float32Array; back: Float32Array; sides: readonly (readonly [number, number])[] }
+const CELL = 0.004, LEFT = -0.34, LOW = 0.8, COLS = 170, ROWS = 270;
+
 export type Anchor = keyof typeof FACE_POINTS | keyof typeof BODY_POINTS | 'earR' | 'earL' | 'space' | 'underChin' | 'topHead';
 
 export class Rig {
@@ -55,6 +59,7 @@ export class Rig {
   private readonly restLocal = new Map<Object3D, Quaternion>();
   private readonly anchors = new Map<string, { pos: Vector3; onHead: boolean }>();
   private readonly morphs: { mesh: Mesh; map: Map<string, number> }[] = [];
+  private readonly shells: Shell[];
   private readonly headRestInv: Quaternion; private readonly headRestPos: Vector3;
   readonly eyes: Bone[];
   readonly neutral = new Vector3(0, 1.3, 0.3);
@@ -75,7 +80,7 @@ export class Rig {
     this.headRestInv = worldQ(this.head).invert(); this.headRestPos = worldP(this.head);
     const tips = this.findTips(root);
     this.hands = { R: this.buildHand('R', bone, tips), L: this.buildHand('L', bone, tips) };
-    this.findAnchors(root);
+    const solid = this.freeze(root); this.findAnchors(solid); this.shells = this.findShells(solid);
     this.shapes = this.buildShapes();
   }
 
@@ -142,9 +147,19 @@ export class Rig {
     return rig;
   }
 
-  private findAnchors(root: Object3D) {
-    const meshes: Object3D[] = []; root.traverse((o) => { if ((o as Mesh).isMesh && !/ponytail|teeth|tongue|high/i.test(o.name)) meshes.push(o); });
-    const ray = new Raycaster();
+  /** 쉬는 자세로 굳힌 살과 옷(머리카락, 속눈썹, 입속은 뺀다). 뼈를 따라 움직이는 그물은 재기에 느려서 한 번만 계산해 둔다 */
+  private freeze(root: Object3D): { mesh: Mesh; /** 점마다 몸통 0, 머리 1, 팔과 손 2 */ part: Uint8Array }[] {
+    const out: { mesh: Mesh; part: Uint8Array }[] = []; root.traverse((o) => {
+      const m = o as SkinnedMesh; if (!m.isSkinnedMesh || /hair|ponytail|lash|teeth|tongue|high/i.test(m.name)) return;
+      const n = m.geometry.getAttribute('position').count, si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight'), P = new Float32Array(n * 3), part = new Uint8Array(n), kind = m.skeleton.bones.map((b) => (/Arm|Hand/.test(b.name) ? 2 : /Head|Eye/.test(b.name) ? 1 : 0));
+      for (let i = 0; i < n; i++) { m.localToWorld(m.getVertexPosition(i, v1)).toArray(P, i * 3); const w = [0, 0, 0]; for (let k = 0; k < 4; k++) w[kind[si.getComponent(i, k)]] += sw.getComponent(i, k); part[i] = w[2] > 0.5 ? 2 : w[1] > 0.5 ? 1 : 0; }
+      out.push({ mesh: new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(P, 3)).setIndex(m.geometry.index), m.material), part });
+    });
+    return out;
+  }
+
+  private findAnchors(solid: { mesh: Mesh }[]) {
+    const meshes = solid.map((s) => s.mesh), ray = new Raycaster();
     const hit = (x: number, y: number, dir: Vector3, from: Vector3) => { ray.set(from, dir); const h = ray.intersectObjects(meshes, false); return h[0]?.point ?? new Vector3(-x, y, 0.1); };
     const add = (name: string, pos: Vector3, onHead: boolean) => this.anchors.set(name, { pos, onHead });
     for (const [k, [x, y]] of Object.entries(FACE_POINTS)) add(k, hit(x, y, BACK, new Vector3(-x, y, 2)), true);
@@ -154,6 +169,35 @@ export class Rig {
     add('underChin', hit(0, 0, new Vector3(0, 1, 0), new Vector3(0, 1.52, 0.1)), true);
     add('topHead', new Vector3(0, 1.78, 0.02), true);
     add('space', this.neutral.clone(), false);
+  }
+
+  private findShells(solid: { mesh: Mesh; part: Uint8Array }[]): Shell[] {
+    const shell = (bone: Bone, sides: Shell['sides']): Shell => ({ bone, sides, restInv: worldQ(bone).invert(), restPos: worldP(bone), turn: new Quaternion(), back2rest: new Quaternion(), pos: worldP(bone), front: new Float32Array(COLS * ROWS).fill(-9), back: new Float32Array(COLS * ROWS).fill(9) });
+    const body = shell(this.chest, [[-1, 0], [1, 0]]), head = shell(this.head, [[-1, 0], [1, 0], [0, 1]]);
+    for (const { mesh, part } of solid) {
+      const index = mesh.geometry.index!, P = mesh.geometry.getAttribute('position').array;
+      for (let t = 0; t < index.count; t += 3) {
+        const a = index.getX(t), b = index.getX(t + 1), c = index.getX(t + 2); if (part[a] === 2 || part[b] === 2 || part[c] === 2) continue; const { front, back } = part[a] ? head : body;
+        const X = (i: number) => (P[i * 3] - LEFT) / CELL, Y = (i: number) => (P[i * 3 + 1] - LOW) / CELL, ax = X(a), ay = Y(a), bx = X(b), by = Y(b), cx = X(c), cy = Y(c), d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-6) continue;
+        for (let y = Math.max(0, Math.ceil(Math.min(ay, by, cy))); y <= Math.min(ROWS - 1, Math.max(ay, by, cy)); y++) for (let x = Math.max(0, Math.ceil(Math.min(ax, bx, cx))); x <= Math.min(COLS - 1, Math.max(ax, bx, cx)); x++) {
+          const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d, q = 1 - u - w; if (u < -0.001 || w < -0.001 || q < -0.001) continue;
+          const z = u * P[a * 3 + 2] + w * P[b * 3 + 2] + q * P[c * 3 + 2], i = y * COLS + x; if (z > front[i]) front[i] = z; if (z < back[i]) back[i] = z;
+        }
+      }
+    }
+    return [body, head];
+  }
+
+  /** 점이 몸이나 머리 속에 있으면 가장 가까운 바깥으로 나가는 길. 밖에 있으면 null. room은 점 둘레의 두께(m) */
+  wayOut(p: Vector3, room = 0): Vector3 | null {
+    for (const { turn, back2rest, pos, restPos, front, back, sides } of this.shells) {
+      const { x, y, z } = v2.copy(p).sub(pos).applyQuaternion(back2rest).add(restPos); // 고개를 숙이거나 몸을 튼 만큼 되돌려, 쉬는 자세의 껍질과 견준다
+      const at = (dx: number, dy: number) => { const c = Math.round((x + dx - LEFT) / CELL), r = Math.round((y + dy - LOW) / CELL); return c < 0 || r < 0 || c >= COLS || r >= ROWS ? -1 : r * COLS + c; };
+      const i = at(0, 0); if (i < 0 || z > front[i] + room || z < back[i] - room) continue; const out = new Vector3(0, 0, front[i] + room - z);
+      for (let d = CELL, found = false; d + room < out.length() && !found; d += CELL) for (const [sx, sy] of sides) { const j = at(sx * d, sy * d); if (j < 0 || z > front[j] || z < back[j]) { out.set(sx, sy, 0).multiplyScalar(d + room); found = true; break; } }
+      return out.applyQuaternion(turn);
+    }
+    return null;
   }
 
   private buildShapes() {
@@ -271,6 +315,7 @@ export class Rig {
     apply(this.neck, head[0] * 0.4, head[1] * 0.4, head[2] * 0.4);
     apply(this.head, head[0] * 0.6, head[1] * 0.6, head[2] * 0.6);
     this.head.updateWorldMatrix(true, true);
+    for (const s of this.shells) { s.bone.getWorldQuaternion(s.turn).multiply(s.restInv); s.back2rest.copy(s.turn).invert(); s.bone.getWorldPosition(s.pos); }
   }
 
   /** 몸의 기준점이 지금 있는 자리 */

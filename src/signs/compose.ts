@@ -24,8 +24,8 @@ export interface Span { line: number; gloss: number; start: number; end: number 
 export interface Program { timeline: Timeline; spans: Span[] }
 
 const LINE_PAUSE = 0.5, CLAUSE_PAUSE = 0.2, SYLLABLE_PAUSE = 0.05;
-const compiled = new WeakMap<SignMotion, Clip>();
-const build = (rig: Rig, m: SignMotion) => { let c = compiled.get(m); if (!c) compiled.set(m, (c = compile(rig, m))); return c; };
+const compiled = new WeakMap<Rig, Map<SignMotion, Clip>>(); // 아바타마다 얼굴과 몸의 깊이가 달라 따로 계산한다
+const build = (rig: Rig, m: SignMotion) => { let all = compiled.get(rig); if (!all) compiled.set(rig, (all = new Map())); let c = all.get(m); if (!c) all.set(m, (c = compile(rig, m))); return c; };
 
 function itemsOf(rig: Rig, g: Gloss, lex: Lexicon, recorded: Recorded): Item[] {
   const key = clipKey(g), own = key && recorded(key); if (own) return [{ clip: own }];

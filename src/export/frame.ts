@@ -1,12 +1,12 @@
 import type { Timeline } from '../engine/clip';
 import { applyAt } from '../engine/clip';
 import type { Rig } from '../engine/rig';
-import { SIGNING_VIEW, type Stage } from '../engine/stage';
+import { SIGNING_VIEW, type AvatarName, type Stage } from '../engine/stage';
 import type { Cue } from '../signs/compose';
 
 export type Shape = 'tall' | 'wide';
 export interface Look {
-  shape: Shape; /** 짧은 쪽 길이(px) */ size: 720 | 1080;
+  /** 동작을 이은 아바타와 같아야 한다 */ avatar: AvatarName; shape: Shape; /** 짧은 쪽 길이(px) */ size: 720 | 1080;
   background: string; /** 원문 자막 */ captions: boolean; /** 왼손으로 하는 모습(좌우 바꿈) */ mirror: boolean; /** 왼쪽 위 작은 글 */ label: string | null;
 }
 

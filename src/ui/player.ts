@@ -1,8 +1,9 @@
 import { applyAt, compile, sequence, type Clip, type Timeline } from '../engine/clip';
 import { Rig } from '../engine/rig';
-import { ABOVE_TEXT, loadAvatar, SIGNING_VIEW, Stage } from '../engine/stage';
+import { ABOVE_TEXT, loadAvatar, SIGNING_VIEW, Stage, type AvatarName } from '../engine/stage';
 import { spanAt, type Span } from '../signs/compose';
 import { motionsOf } from '../signs/library';
+import { getPrefs } from '../store/prefs';
 
 export interface Playing { ready: boolean; failed: string | null; loading: number; playing: boolean; t: number; duration: number; /** 지금 보여 주는 낱말 */ span: number }
 /** 무엇을 보여 주고 있나. 글 한 편, 낱말 하나, 첫 인사 */
@@ -11,11 +12,11 @@ export interface Show { id: string; timeline: Timeline; spans: readonly Span[] }
 /** 아바타 무대와 재생. 화면이 바뀌어도 하나만 두고 계속 쓴다 */
 class Player {
   readonly canvas = document.createElement('canvas');
-  private stage: Stage | null = null; rig: Rig | null = null;
+  private stage: Stage | null = null; rig: Rig | null = null; /** 지금 서 있는 아바타 */ who: AvatarName = 'woman';
   private show: Show | null = null; private clock = 0; private raf = 0; private stopAt = Infinity; private told = 0;
   private heard = new Set<() => void>(); private state: Playing = { ready: false, failed: null, loading: 0, playing: false, t: 0, duration: 0, span: -1 };
   speed = 1; loop = false;
-  readonly ready: Promise<Rig>;
+  /** 지금 아바타의 뼈대. 아바타를 바꾸면 새 약속으로 바뀐다 */ ready: Promise<Rig>;
 
   constructor() {
     this.canvas.className = 'avatar';
@@ -23,9 +24,13 @@ class Player {
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.pause(); }); this.canvas.addEventListener('webglcontextrestored', () => this.draw());
   }
   private async open() {
-    const stage = new Stage(this.canvas, { shadows: true }); const avatar = await loadAvatar((r) => this.tell({ loading: r }));
-    stage.add(avatar); this.stage = stage; const rig = (this.rig = new Rig(avatar)); this.idle(); this.tell({ ready: true, loading: 1 }); return rig;
+    const stage = new Stage(this.canvas, { shadows: true }), who = getPrefs().avatar, told = (r: number) => this.tell({ loading: r });
+    // 고른 아바타를 받지 못하면 늘 모아 두는 기본 아바타로 연다
+    const rig = await this.enter(stage, who, told).catch((e) => { if (who === 'woman') throw e; return this.enter(stage, 'woman', told); }); this.idle(); this.tell({ ready: true, loading: 1 }); return rig;
   }
+  private async enter(stage: Stage, who: AvatarName, told?: (r: number) => void) { const avatar = await loadAvatar(who, told); stage.add(avatar); this.stage = stage; this.who = who; return (this.rig = new Rig(avatar)); }
+  /** 다른 아바타로 바꾼다. 받지 못하면 있던 아바타를 그대로 둔다. 동작은 부른 쪽에서 새 뼈대로 다시 이어야 한다 */
+  async change(who: AvatarName) { const before = this.ready, next = (this.ready = before.then(() => this.enter(this.stage!, who))); try { await next; } catch (e) { if (this.ready === next) this.ready = before; throw e; } this.draw(); }
 
   subscribe = (f: () => void) => { this.heard.add(f); return () => void this.heard.delete(f); };
   get = () => this.state;
@@ -40,7 +45,7 @@ class Player {
   private want = { background: '#d9eaf0', zoom: false, turn: false, /** 글 창이 덮는 높이 */ pad: 0 }; private drawn = '';
   private draw() {
     const { stage, rig, size, want } = this; if (!stage || !rig || !size[0]) return; const key = JSON.stringify([size, want]);
-    if (key !== this.drawn) { this.drawn = key; stage.resize(size[0], size[1], size[2]); stage.setBackground(want.background); stage.setView({ ...SIGNING_VIEW, ...(want.zoom ? { y: 1.47, height: 0.62, width: 0.6 } : want.pad ? ABOVE_TEXT : {}), turn: want.turn ? 38 : 0, pad: want.pad }); }
+    if (key !== this.drawn) { this.drawn = key; stage.resize(size[0], size[1], size[2]); stage.setBackground(want.background); stage.setView({ ...SIGNING_VIEW, ...(want.zoom ? { y: 1.48, height: 0.65, width: 0.6 } : want.pad ? ABOVE_TEXT : {}), turn: want.turn ? 38 : 0, pad: want.pad }); }
     if (this.show) applyAt(rig, this.show.timeline, this.state.t, { alive: true }); stage.render();
   }
   /** 손을 내리고 서 있는 모습 */

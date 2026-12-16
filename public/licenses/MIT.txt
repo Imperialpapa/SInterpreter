@@ -13,6 +13,10 @@ Whisper (인식 모델)
   Copyright (c) 2022 OpenAI
 @huggingface/jinja
   Copyright (c) 2023 Hugging Face
+Microsoft Rocketbox (아바타의 얼굴, 머리, 옷)
+  Copyright (c) 2020 Microsoft
+rocketbox-threejs (아바타 파일 변환본)
+  Copyright (c) 2026 bassem chagra
 
 MIT License
 

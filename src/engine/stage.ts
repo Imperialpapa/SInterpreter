@@ -1,9 +1,13 @@
-import {
-  AmbientLight, Color, DirectionalLight, HemisphereLight, Mesh, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, type Object3D,
-} from 'three';
+import { Color, DirectionalLight, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Mesh, type Object3D, type Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import avatarUrl from '../assets/avatar/signer.glb?url';
+import simpleUrl from '../assets/avatar/signer.glb?url';
+import womanUrl from '../assets/avatar/woman.glb?url';
+import { dress, roomLight } from './look';
+
+/** 고를 수 있는 아바타: 사람처럼 만든 여성, 그림처럼 단순한 모습 */
+const AVATARS = { woman: womanUrl, simple: simpleUrl };
+export type AvatarName = keyof typeof AVATARS;
 
 export interface View { /** 화면 가운데 높이(m) */ y: number; /** 세로로 보이는 범위(m) */ height: number; /** 가로로 꼭 보여야 하는 범위(m) */ width: number; /** 옆으로 돌려 보기(도) */ turn: number; /** 아래쪽에서 글 창이 덮는 높이(픽셀). 손은 늘 그 위에 보이게 한다 */ pad: number }
 /** 머리부터 허리 아래까지, 양팔을 벌려도 잘리지 않는 크기 */
@@ -13,10 +17,10 @@ export const ABOVE_TEXT = { y: 1.425, height: 0.88 };
 
 const FOV = 20;
 
-export async function loadAvatar(onProgress?: (ratio: number) => void): Promise<Object3D> {
+export async function loadAvatar(name: AvatarName, onProgress?: (ratio: number) => void): Promise<Object3D> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(avatarUrl, (e) => e.total && onProgress?.(e.loaded / e.total));
-  return gltf.scene;
+  const gltf = await loader.loadAsync(AVATARS[name], (e) => e.total && onProgress?.(e.loaded / e.total));
+  dress(gltf.scene); return gltf.scene;
 }
 
 export class Stage {
@@ -24,7 +28,7 @@ export class Stage {
   readonly camera = new PerspectiveCamera(FOV, 1, 0.1, 20);
   readonly renderer: WebGLRenderer;
   private readonly key: DirectionalLight;
-  view: View = { ...SIGNING_VIEW };
+  view: View = { ...SIGNING_VIEW }; private avatar: Object3D | null = null;
   private w = 1; private h = 1;
 
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas, opts: { preserve?: boolean; shadows?: boolean; antialias?: boolean } = {}) {
@@ -33,18 +37,21 @@ export class Stage {
     this.renderer.toneMapping = NeutralToneMapping; this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = opts.shadows ?? true; this.renderer.shadowMap.type = PCFShadowMap;
     // 손과 몸 사이의 거리가 그림자로 보이도록 위쪽 앞에서 비춘다
-    this.scene.add(new HemisphereLight(0xffffff, 0xb9c4c8, 1.55), new AmbientLight(0xffffff, 0.35));
-    const key = this.key = new DirectionalLight(0xfffaf2, 2.1); key.position.set(-0.9, 3.0, 2.4); key.target.position.set(0, 1.25, 0);
+    const room = () => { this.scene.environment = roomLight(this.renderer); }; room(); this.scene.environmentIntensity = 0.6;
+    canvas.addEventListener('webglcontextrestored', room); // 휴대폰이 그래픽 기억 장치를 비웠다가 돌려주면 이 빛만 사라져 얼굴이 어두워진다
+    const key = this.key = new DirectionalLight(0xfff3e6, 2.45); key.position.set(-1.4, 2.5, 2.7); key.target.position.set(0, 1.25, 0);
     key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.012; key.shadow.radius = 5;
     const c = key.shadow.camera; c.left = -0.75; c.right = 0.75; c.top = 0.75; c.bottom = -0.75; c.near = 1; c.far = 6;
-    const fill = new DirectionalLight(0xf2f7ff, 0.7); fill.position.set(2, 1.6, 2.2);
-    this.scene.add(key, key.target, fill);
+    const fill = new DirectionalLight(0xeaf2ff, 0.45); fill.position.set(2, 1.6, 2.2);
+    const rim = new DirectionalLight(0xffffff, 1.1); rim.position.set(1.4, 2.8, -2.2); // 머리와 어깨가 배경에서 떨어져 보이게
+    this.scene.add(key, key.target, fill, rim);
     this.setBackground('#dfe7e5');
   }
 
+  /** 아바타를 세운다. 먼저 있던 아바타는 치운다 */
   add(avatar: Object3D) {
-    avatar.traverse((o) => { const m = o as Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-    this.scene.add(avatar);
+    this.avatar?.traverse((o) => { const m = o as Mesh; if (!m.isMesh) return; m.geometry.dispose(); const mat = m.material as Material; for (const t of Object.values(mat) as (Texture | null)[]) if (t?.isTexture) { t.dispose(); (t.image as Partial<ImageBitmap>).close?.(); } mat.dispose(); });
+    this.avatar?.removeFromParent(); this.avatar = avatar; this.scene.add(avatar);
   }
   setBackground(color: string) { this.scene.background = new Color(color); }
   setShadows(on: boolean) { this.key.castShadow = on; }
@@ -65,5 +72,6 @@ export class Stage {
     this.camera.lookAt(new Vector3(0, cy, 0)); this.camera.updateProjectionMatrix();
   }
   render() { this.renderer.render(this.scene, this.camera); }
-  dispose() { this.renderer.dispose(); }
+  /** 그래픽 기억 장치를 바로 돌려준다. 휴대폰은 넉넉하지 않다 */
+  dispose() { this.renderer.dispose(); this.renderer.forceContextLoss(); }
 }

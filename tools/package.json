@@ -5,6 +5,7 @@
   "description": "앱에 들어가는 아바타와 낱말 자료를 만드는 도구. 앱 실행에는 필요하지 않습니다.",
   "scripts": {
     "avatar": "node build-avatar.mjs",
+    "avatar-simple": "node build-avatar-simple.mjs",
     "words": "node build-words.mjs"
   },
   "dependencies": {

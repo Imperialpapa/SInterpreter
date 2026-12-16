@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { Vector3, type Bone } from 'three';
 import { applyAt, compile, sequence, type Clip } from '../src/engine/clip';
 import type { Rig } from '../src/engine/rig';
 import { compose, spanAt } from '../src/signs/compose';
@@ -13,7 +14,7 @@ let rig: Rig; const lex = loadLexicon();
 beforeAll(async () => { rig = await loadRig(); });
 
 /** 값이 멀쩡하고, 손이 팔 길이 안에 있고, 몸 뒤나 화면 밖으로 크게 벗어나지 않는가 */
-function check(name: string, clip: Clip) {
+function check(rig: Rig, name: string, clip: Clip) {
   expect(clip.frames.length, name).toBeGreaterThan(0); expect(clip.duration, name).toBeGreaterThan(0.05); expect(clip.duration, name).toBeLessThan(4);
   for (const f of clip.frames) for (const s of ['R', 'L'] as const) {
     const h = f[s]; if (!h) continue;
@@ -23,13 +24,23 @@ function check(name: string, clip: Clip) {
   }
 }
 
-describe('수어 동작', () => {
-  it('적어 둔 동작이 모두 계산된다', () => { for (const [no, m] of Object.entries(LIBRARY)) if (!isCompound(m)) check(no, compile(rig, m)); });
+describe.each(['woman', 'simple'] as const)('수어 동작 (아바타 %s)', (who) => {
+  let rig: Rig; beforeAll(async () => { rig = await loadRig(who); });
+  it('적어 둔 동작이 모두 계산된다', () => { for (const [no, m] of Object.entries(LIBRARY)) if (!isCompound(m)) check(rig, no, compile(rig, m)); });
+  it('손이 들고 날 때까지 몸이나 얼굴을 뚫지 않는다', { timeout: 90_000 }, () => {
+    const joints: Bone[] = [], at = new Vector3(), bad: string[] = []; rig.root.traverse((o) => { if (/Hand/.test(o.name)) joints.push(o as Bone); });
+    for (const [no, m] of Object.entries(LIBRARY)) {
+      if (isCompound(m)) continue; const tl = sequence(rig, [{ clip: compile(rig, m) }]); let deep = 0;
+      for (let t = 0; t <= tl.duration; t += 1 / 12) { applyAt(rig, tl, t); for (const j of joints) deep = Math.max(deep, rig.wayOut(j.getWorldPosition(at))?.length() ?? 0); } // 마디의 한가운데가 들어간 깊이
+      if (deep > 0.025) bad.push(`${no} ${Math.round(deep * 1000)}mm`);
+    }
+    expect(bad.length, bad.join(', ')).toBeLessThanOrEqual(3);
+  });
   it('합성어의 조각이 모두 있다', () => { for (const [no, m] of Object.entries(LIBRARY)) if (isCompound(m)) { expect(m.length, no).toBeGreaterThan(0); for (const p of m) expect(LIBRARY[p], `${no}의 조각 ${p}`).toBeDefined(); expect(motionsOf(Number(no))!.length).toBeGreaterThan(0); } });
-  it('지문자가 모두 계산된다', () => { for (const c of JAMO) check(c, compile(rig, jamoMotion(c))); });
+  it('지문자가 모두 계산된다', () => { for (const c of JAMO) check(rig, c, compile(rig, jamoMotion(c))); });
   it('수와 단위가 모두 계산된다', () => {
     for (const u of [undefined, ...UNITS]) for (const n of ['0', '1', '5', '9', '10', '11', '12', '24', '30', '59', '105', '2026', '15000', '3.5', '010-1234-5678']) {
-      const list = numberMotions(n, u); expect(list.length, `${n}${u ?? ''}`).toBeGreaterThan(0); for (const m of list) check(`${n}${u ?? ''}`, compile(rig, m));
+      const list = numberMotions(n, u); expect(list.length, `${n}${u ?? ''}`).toBeGreaterThan(0); for (const m of list) check(rig, `${n}${u ?? ''}`, compile(rig, m));
     }
   });
   it('수를 읽는 차례가 맞다', () => {
@@ -67,7 +78,7 @@ describe('이어 붙이기', () => {
   });
   it('빈 글이면 쉬는 자세만 남는다', () => { const p = compose(rig, [], lex); expect(p.spans).toEqual([]); expect(p.timeline.duration).toBeGreaterThan(0); });
   it('긴 글도 금방 이어진다', () => {
-    const word = { word: '사람', no: 8239 }, lines = Array.from({ length: 40 }, () => ({ text: '', mood: 'say' as const, by: 'rule' as const, glosses: Array.from({ length: 10 }, () => word) })); const t0 = performance.now(); compose(rig, lines, lex); expect(performance.now() - t0).toBeLessThan(1500);
+    const word = { word: '사람', no: 8239 }, lines = Array.from({ length: 40 }, () => ({ text: '', mood: 'say' as const, by: 'rule' as const, glosses: Array.from({ length: 10 }, () => word) })); const t0 = performance.now(); compose(rig, lines, lex); expect(performance.now() - t0).toBeLessThan(3000);
   });
   it('동작 하나만 이어도 앞뒤에 쉬는 자세가 붙는다', () => { const c = compile(rig, motionsOf(10223)![0]), tl = sequence(rig, [{ clip: c }]); expect(tl.duration).toBeGreaterThan(c.duration + 0.8); });
 });

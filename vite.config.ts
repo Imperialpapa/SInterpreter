@@ -14,7 +14,7 @@ const POLICY = [
 const policy = (): Plugin => ({ name: 'policy', apply: 'build', transformIndexHtml: () => [{ tag: 'meta', injectTo: 'head-prepend', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY } }] });
 
 /** 인터넷 없이도 열리게 하는 sw.js를 파일 목록과 함께 만든다. 큰 인식기는 처음 쓸 때 받아서 모아 둔다 */
-const LATER = /ort-wasm|worker-|vision_|desc-terms|\.map$/;
+const LATER = /ort-wasm|worker-|vision_|desc-terms|signer-|\.map$/;
 const offline = (): Plugin => ({
   name: 'offline', apply: 'build', enforce: 'post',
   generateBundle: { order: 'post', handler(_, bundle) {

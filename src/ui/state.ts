@@ -4,7 +4,7 @@ import termsUrl from '../assets/words/desc-terms.json?url';
 import wordsUrl from '../assets/words/words.json?url';
 import { clipKey, compose, cuesOf, type Program } from '../signs/compose';
 import * as mine from '../store/mine';
-import { getPrefs } from '../store/prefs';
+import { getPrefs, onPrefs, setPrefs } from '../store/prefs';
 import { Lexicon } from '../text/lexicon';
 import { lineKey, Translator } from '../text/translate';
 import type { Gloss, Line } from '../text/types';
@@ -85,6 +85,16 @@ function rebuild(lines: Line[], focus?: [number, number]) {
 let seen = 0;
 mine.subscribe(() => { if (mine.motionVersion() === seen) return; seen = mine.motionVersion(); if (!state.lines) return; const at = here(); rebuild(state.lines); const i = find(at); if (i >= 0 && state.route === 'watch') player.seek(state.program!.spans[i].start); });
 
+/** 설정에서 아바타를 바꾸면 새 몸에 맞추어 동작을 다시 잇는다 */
+let worn = getPrefs().avatar;
+onPrefs(() => {
+  const who = getPrefs().avatar, before = worn; if (who === before) return; worn = who;
+  player.change(who).then(() => {
+    const { lines, lex } = state, { rig } = player; if (worn !== who) return; if (!lines || !lex || !rig) return player.showing === '' || calm() ? player.idle() : player.greet();
+    const at = player.get().t, program = compose(rig, lines, lex, mine.recorded); set({ program }); player.set({ id: PROGRAM, timeline: program.timeline, spans: program.spans }, { play: false, at: Math.min(at, program.timeline.duration) });
+  }, () => { if (worn !== who) return; worn = before; setPrefs({ avatar: before }); say('아바타를 받지 못했습니다. 인터넷 연결을 확인하고 다시 골라 주세요.'); });
+});
+
 /** 사람이 고친 줄은 기억해 두었다가 같은 문장에 다시 쓴다 */
 export function changeLine(li: number, glosses: Gloss[], focus?: number) {
   const lines = state.lines!.map((l, i): Line => (i === li ? { ...l, glosses, by: 'person' } : l)); rebuild(lines, focus === undefined ? undefined : [li, focus]); void mine.rememberLine(lineKey(lines[li].text), glosses);
@@ -96,4 +106,5 @@ export const wantedOf = (g: Gloss, back: Route): Wanted | null => { const key = 
 export const currentCues = () => (state.lines && state.program ? cuesOf(state.lines, state.program) : []);
 
 // 첫 화면에서 아바타가 먼저 인사한다. 움직임을 줄여 달라고 한 기기에서는 가만히 있는다
-void player.ready.then(() => { player.speed = getPrefs().speed; if (!player.showing && !matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => { if (!player.showing) player.greet(); }, 500); }, () => undefined);
+function calm() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
+void player.ready.then(() => { player.speed = getPrefs().speed; if (!player.showing && !calm()) setTimeout(() => { if (!player.showing) player.greet(); }, 500); }, () => undefined);

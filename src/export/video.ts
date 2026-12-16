@@ -17,7 +17,7 @@ export async function makeVideo(tl: Timeline, cues: readonly Cue[], look: Look, 
   // 화면이 꺼지면 만들기가 멈추므로 켜 둔다
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
-    const avatar = await loadAvatar(); stage.add(avatar); const rig = new Rig(avatar); await Promise.allSettled([document.fonts.load(`700 40px ${FONT}`, '수어'), document.fonts.ready]); stopIf(signal);
+    const avatar = await loadAvatar(look.avatar); stage.add(avatar); const rig = new Rig(avatar); await Promise.allSettled([document.fonts.load(`700 40px ${FONT}`, '수어'), document.fonts.ready]); stopIf(signal);
     const painter = new FramePainter(ctx, stage, rig, look), draw = (t: number) => painter.draw(tl, cues, t), bitrate = look.size === 1080 ? 5_000_000 : 2_600_000;
     const codec = typeof VideoEncoder === 'undefined' ? null : await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, bitrate }); stopIf(signal);
     const file = codec ? await encode(canvas, codec, bitrate, tl.duration, draw, onProgress, signal) : await replay(canvas, bitrate, tl.duration, draw, onProgress, signal);

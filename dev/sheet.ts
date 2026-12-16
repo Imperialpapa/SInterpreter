@@ -15,7 +15,7 @@ interface Cell { label: string; R?: Pose; L?: Pose; view?: Partial<Stage['view']
 
 const canvas = document.createElement('canvas');
 const stage = new Stage(canvas, { preserve: true });
-const avatar = await loadAvatar(); stage.add(avatar);
+const avatar = await loadAvatar(new URLSearchParams(location.search).get('avatar') === 'simple' ? 'simple' : 'woman'); stage.add(avatar);
 const rig = new Rig(avatar);
 
 function put(side: Side, p: Pose) {
