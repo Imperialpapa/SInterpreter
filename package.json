@@ -1,0 +1,38 @@
+{
+  "name": "sign-video-maker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "말이나 글을 한국수어 아바타 영상으로 만드는 웹 시제품",
+  "scripts": {
+    "dev": "vite",
+    "phone": "node tools/phone.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@mediapipe/tasks-vision": "^1.4.0",
+    "garu-ko": "^0.15.8",
+    "mediabunny": "^1.66.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "uqr": "^0.1.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

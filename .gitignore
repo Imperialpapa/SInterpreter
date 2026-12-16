@@ -1,0 +1,19 @@
+node_modules/
+dist/
+*.log
+*.local.*
+.DS_Store
+.claude/
+
+# 앱에 들어가는 자료를 만들 때만 받는 원본 (tools의 도구가 다시 받는다)
+tools/src/
+
+# 올리지 않는 개인 자료: 저작권이 있는 글, 목소리, 영상, 메모
+예문*
+진행중.txt
+*.wav
+*.m4a
+*.mp3
+*.mp4
+*.webm
+dev/tmp/
