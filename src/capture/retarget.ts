@@ -18,6 +18,7 @@ export interface Captured {
   clip: Clip; trim: [number, number]; length: number;
   /** 손을 들고 있는 동안 손이 또렷이 보인 비율 */ seen: Record<Side, number | null>;
   /** 사람에게 알릴 것 */ problem?: 'nobody' | 'hands' | 'far' | 'cut';
+  /** 영상이 시작될 때 이미, 또는 끝날 때까지 손을 들고 있었는가. 동작의 앞이나 뒤가 잘렸을 수 있다 */ early?: boolean; late?: boolean;
 }
 
 const SIDES = ['R', 'L'] as const, TIPS: readonly (readonly [HandPoint, number])[] = [['1tip', 8], ['2tip', 12], ['3tip', 16], ['4tip', 20], ['5tip', 4]];
@@ -167,8 +168,8 @@ export function toClip(rig: Rig, { width: W, height: H, fps, frames }: Track, { 
     out.push(f);
   }
   const clip: Clip = { frames: mirror ? out.map(flip) : out, duration: (out.length - 1) / fps, dense: true };
-  const worst = Math.min(...active.map((s) => seen[s]!));
-  return { clip, trim: [from / fps, to / fps], length, seen: mirror ? { R: seen.L, L: seen.R } : seen, problem: worst < 0.6 ? 'cut' : undefined };
+  const worst = Math.min(...active.map((s) => seen[s]!)), early = active.some((s) => high[s].slice(0, from + 1).every(Boolean)), late = active.some((s) => high[s].slice(to - 1).every(Boolean));
+  return { clip, trim: [from / fps, to / fps], length, seen: mirror ? { R: seen.L, L: seen.R } : seen, problem: worst < 0.6 ? 'cut' : undefined, early, late };
 }
 const round = (v: number) => Math.round(v * 1000) / 1000;
 

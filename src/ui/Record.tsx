@@ -13,6 +13,9 @@ import { player } from './player';
 type Step = { at: 'ready' } | { at: 'camera' } | { at: 'count'; n: number } | { at: 'film'; left: number } | { at: 'work'; load: number } | { at: 'check'; track: Track } | { at: 'fail'; why: string };
 const WHY = { nobody: '사람을 찾지 못했습니다. 머리부터 허리까지 화면에 다 보이게 찍어 주세요.', hands: '손을 찾지 못했습니다. 밝은 곳에서, 손이 화면 밖으로 나가지 않게 찍어 주세요.', far: '사람이 너무 작게 보입니다. 카메라에 조금 더 가까이 오세요.', cut: '손이 가려지거나 흐린 때가 있었습니다. 아바타의 손이 맞는지 잘 보아 주세요.' };
 
+/** 동작의 앞이나 뒤가 잘렸을 수 있을 때 */
+const edge = ({ early, late }: Captured) => (early && late ? '영상 처음부터 끝까지 손이 올라와 있었습니다. 동작의 앞뒤가 빠지지 않았는지 보아 주세요.' : early ? '녹화가 시작될 때 손이 이미 올라와 있었습니다. 앞부분이 빠졌으면, 손을 내리고 기다렸다가 다시 찍어 주세요.' : late ? '녹화가 끝날 때 손이 아직 올라와 있었습니다. 뒷부분이 빠졌으면, 녹화하는 시간을 늘려 다시 찍어 주세요.' : null);
+
 /** 카메라로 수어를 찍어 아바타의 동작으로 만든다 */
 export function Record() {
   const { record: want } = useApp(), prefs = usePrefs(), [step, setStep] = useState<Step>({ at: 'ready' }), [wait, setWait] = useState(5), [long, setLong] = useState(6), [left, setLeft] = useState(false), [checked, setChecked] = useState(false), [got, setGot] = useState<Captured | null>(null), [trim, setTrim] = useState<[number, number] | null>(null), [aspect, setAspect] = useState(4 / 3);
@@ -62,7 +65,7 @@ export function Record() {
         {step.at === 'count' && <p className="loud">손을 내리고 기다리세요.</p>}{step.at === 'film' && <p className="loud">지금 수어를 하세요. 끝나면 손을 내리세요.</p>}
         {step.at === 'work' && <><p>손과 몸의 움직임을 읽고 있습니다.</p><Progress value={step.load} label="동작 읽기" /></>}
         {step.at === 'check' && trim && <>
-          <h2>‘{want.word}’ 동작이 맞나요?</h2>{got?.problem && <p className="tell">{WHY[got.problem]}</p>}
+          <h2>‘{want.word}’ 동작이 맞나요?</h2>{got?.problem && <p className="tell">{WHY[got.problem]}</p>}{got && edge(got) && <p className="tell">{edge(got)}</p>}
           <fieldset className="choice"><legend>쓸 구간</legend>{(['시작', '끝'] as const).map((n, i) => <label key={n} style={{ border: 0, padding: 0, justifyContent: 'flex-start', display: 'flex' }}><span style={{ width: '2.5rem' }}>{n}</span><input style={{ position: 'static', opacity: 1 }} type="range" min={0} max={step.track.frames.length / step.track.fps} step={0.1} value={trim[i]} aria-valuetext={`${trim[i].toFixed(1)}초`} onChange={(e) => cut(i as 0 | 1, +e.target.value)} /><span style={{ width: '3.5rem', textAlign: 'right' }}>{trim[i].toFixed(1)}초</span></label>)}</fieldset>
           <Switch title="왼손잡이입니다" help="좌우를 바꾸어 담습니다." value={left} onChange={(v) => { setLeft(v); void turn(step.track, trim, v); }} />
           <Switch title="농인이 맞다고 확인했습니다" help="확인한 동작은 초안 표시 없이 보여 줍니다." value={checked} onChange={setChecked} />

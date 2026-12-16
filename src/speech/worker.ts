@@ -26,8 +26,17 @@ const wasm = env.backends.onnx.wasm!; wasm.wasmPaths = { wasm: new URL(wasmUrl, 
 // 여러 코어는 cross-origin isolation이 켜진 곳에서만 쓸 수 있다
 wasm.numThreads = globalThis.crossOriginIsolated ? Math.min(6, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) : 1;
 
+wasm.initTimeout = 90_000; // 여는 중에 멈추어 버리면 실패로 보고 다른 방법으로 다시 연다
+/**
+ * 엔진은 나누어 쓰는 메모리의 끝을 4GB로 적는데, 아이폰은 그만큼의 자리를 미리 잡으려다 실패할 때가 있다.
+ * 이 인식기는 3분짜리 소리에도 384MB면 되므로 512MB까지만 적는다. (한 쪽은 64KB)
+ */
+const PAGES = 8192, Memory = WebAssembly.Memory;
+WebAssembly.Memory = class extends Memory { constructor(d: WebAssembly.MemoryDescriptor) { super(d.shared && d.maximum ? { ...d, maximum: Math.min(d.maximum, PAGES) } : d); } };
+
 let ready: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
-function load(models: string) {
+function load(models: string, small: boolean) {
+  if (!ready && small) wasm.numThreads = 1;
   env.localModelPath = models; // 전체 주소(https://…)로 적으면 파일이 있는지 확인하지 못해서 길만 적는다
   const files = new Map<string, { loaded: number; total: number }>();
   return (ready ??= pipeline('automatic-speech-recognition', 'whisper-base', {
@@ -42,7 +51,7 @@ function load(models: string) {
 async function hear({ data }: MessageEvent<ToWorker>) {
   const { id } = data;
   try {
-    const run = await load(data.models); say({ type: 'ready' });
+    const run = await load(data.models, data.small); say({ type: 'ready' });
     let text = ''; const streamer = new WhisperTextStreamer(run.tokenizer as ConstructorParameters<typeof WhisperTextStreamer>[0], { callback_function: (t: string) => { text += t; say({ type: 'partial', id: data.id, text: text.trim() }); } });
     const out = await run(data.audio, { language: 'korean', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, streamer } as Parameters<AutomaticSpeechRecognitionPipeline>[1]);
     say({ type: 'done', id: data.id, text: tidy((Array.isArray(out) ? out[0] : out).text) });

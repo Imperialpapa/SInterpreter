@@ -23,15 +23,17 @@ export const TRACK_FPS = 30;
 /** 동작 하나의 가장 긴 길이(초) */
 export const MAX_SIGN_SECONDS = 12;
 
-let marker: Promise<HolisticLandmarker> | null = null, clock = 0;
+type Way = 'GPU' | 'CPU';
+let marker: Promise<HolisticLandmarker> | null = null, way: Way = 'GPU', clock = 0;
 /** 손동작 인식기(약 28MB)를 준비한다. 한 번 받으면 계속 쓴다 */
 export function prepare(): Promise<HolisticLandmarker> {
   return (marker ??= (async () => {
     const { HolisticLandmarker } = await import('@mediapipe/tasks-vision'), files = { wasmLoaderPath: loaderUrl, wasmBinaryPath: wasmUrl };
-    const open = (delegate: 'GPU' | 'CPU') => HolisticLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${import.meta.env.BASE_URL}models/holistic_landmarker.task`, delegate }, runningMode: 'VIDEO', outputFaceBlendshapes: true, minHandLandmarksConfidence: 0.4 });
-    return open('GPU').catch(() => open('CPU'));
+    const open = (delegate: Way) => HolisticLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${import.meta.env.BASE_URL}models/holistic_landmarker.task`, delegate }, runningMode: 'VIDEO', outputFaceBlendshapes: true, minHandLandmarksConfidence: 0.4 });
+    return way === 'CPU' ? open('CPU') : open('GPU').catch(() => open((way = 'CPU')));
   })().catch((e) => { marker = null; throw e; }));
 }
+async function turnTo(next: Way) { const old = marker; marker = null; way = next; try { (await old)?.close(); } catch { /* 이미 멈춘 인식기 */ } }
 
 const points = (list: readonly (Landmark | NormalizedLandmark)[] | undefined) => { if (!list?.length) return null; const a = new Float32Array(list.length * 3); list.forEach((p, i) => a.set([p.x, p.y, p.z], i * 3)); return a; };
 const hand = (img?: NormalizedLandmark[], world?: Landmark[]): HandMarks | null => { const a = points(img), b = points(world); return a && b ? { img: a, world: b } : null; };
@@ -75,13 +77,20 @@ export async function track(video: Blob, { onProgress, signal }: { onProgress?: 
   const film = (await decode(video)) ?? (await seek(video));
   try {
     const { seconds } = film; if (seconds > MAX_SIGN_SECONDS + 0.5) throw new Error(`동작 하나는 ${MAX_SIGN_SECONDS}초까지입니다. 이 영상은 ${Math.round(seconds)}초입니다. 잘라서 다시 골라 주세요.`);
-    const model = await prepare(); halt();
-    const k = Math.min(1, 960 / Math.max(film.width, film.height)), width = Math.round(film.width * k), height = Math.round(film.height * k), n = Math.max(1, Math.floor(seconds * TRACK_FPS)), frames: RawFrame[] = []; let i = 0;
-    const times = Array.from({ length: n }, (_, j) => j / TRACK_FPS + 0.001), base = (clock += 1000);
-    for await (const shot of film.shots(times, width, height)) {
-      halt(); const t = i / TRACK_FPS; clock = base + Math.round(t * 1000);
-      if (shot) frames.push(pickFrame(t, model.detectForVideo(shot, clock)));
-      i++; onProgress?.(i / n); await new Promise((r) => setTimeout(r));
+    const k = Math.min(1, 960 / Math.max(film.width, film.height)), width = Math.round(film.width * k), height = Math.round(film.height * k), all = Array.from({ length: Math.max(1, Math.floor(seconds * TRACK_FPS)) }, (_, j) => j); let broke = false;
+    const look = async (list: readonly number[], tell?: (ratio: number) => void) => {
+      const model = await prepare(), base = (clock += 1000), found: RawFrame[] = []; let i = 0; halt();
+      for await (const shot of film.shots(list.map((j) => j / TRACK_FPS + 0.001), width, height)) {
+        halt(); const t = list[i] / TRACK_FPS; clock = base + Math.round(t * 1000);
+        if (shot) try { found.push(pickFrame(t, model.detectForVideo(shot, clock))); } catch (e) { if (way === 'CPU') throw e; broke = true; break; }
+        i++; tell?.(i / list.length); await new Promise((r) => setTimeout(r));
+      }
+      return found;
+    };
+    const hands = (f: RawFrame) => f.pose && (f.R || f.L); let frames = await look(all, onProgress);
+    if (way === 'GPU' && (broke || !frames.some(hands))) {
+      // 그래픽 장치가 도중에 멈추거나 계산을 틀리는 휴대폰이 있다. CPU로 몇 장만 다시 보고, 손이 보이면 처음부터 CPU로 읽는다
+      await turnTo('CPU'); if (broke || (await look(all.filter((j) => j % 15 === 7))).some(hands)) frames = await look(all, onProgress); else await turnTo('GPU');
     }
     return { width, height, fps: TRACK_FPS, frames };
   } finally { film.close(); }
